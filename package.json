@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-search-session-follow",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "DSH web_search provider with a runtime-editable search priority chain: zai-web-search / anthropic-web-search / openrouter-online dialects, settings-UI panel, no hidden fallback.",
   "type": "module",
   "main": "src/index.js",

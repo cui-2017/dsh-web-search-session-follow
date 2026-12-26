@@ -17,6 +17,7 @@ import {
 } from "./protocol.js";
 import { loadRuntimeConfig, normalizePriority, saveRuntimeConfig } from "./runtime-config.js";
 import { handleApiRequest } from "./http-api.js";
+import { searchWithAccount } from "./deepseek-account.js";
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = "web-search-session-follow";
@@ -26,11 +27,11 @@ export const inject = ["web", "webServer"];
 /** Stable provider id; set `searchProvider: session-follow` on the web seam to select it. */
 const PROVIDER_ID = "session-follow";
 /** Attribution header, bumped with the package version. */
-const USER_AGENT = "dsh-web-search-session-follow/0.2.0";
+const USER_AGENT = "dsh-web-search-session-follow/0.2.1";
 
 /**
  * Resolve the audit root: `$DSH_HOME` when set (matches harness layout),
- * otherwise `~/.dsh`.
+ * otherwise the default DSH home directory.
  */
 function auditRoot() {
 	return process.env.DSH_HOME || join(homedir(), ".dsh");
@@ -101,7 +102,8 @@ export function apply(ctx, config = {}) {
 	/** Read the current session's routed `{provider, model}` (undefined outside sessions). */
 	const currentRouted = () => {
 		try {
-			return ctx.get("agents")?.currentInitiator?.()?.session?.requestHeader?.()?.config;
+			const session = ctx.get("agents")?.currentInitiator?.()?.session;
+			return session?.requestContext?.() ?? session?.requestHeader?.()?.config;
 		} catch {
 			return undefined;
 		}
@@ -187,9 +189,21 @@ export function apply(ctx, config = {}) {
 		},
 		async search(request, signal) {
 			const runtime = readRuntime();
-			const plan = planAttempts(runtime.priority, currentRouted(), routes);
+			const routed = currentRouted();
+			if (runtime.priority.includes("session") && request.llmProvider && request.llmProvider !== routed?.provider) {
+				throw new Error("session-follow: 搜索请求与当前会话的模型路由不一致，请重试。");
+			}
+			const plan = planAttempts(runtime.priority, routed, routes);
 			const failures = [];
 			for (const attempt of plan) {
+				signal?.throwIfAborted();
+				// Only a live session may request account authorization. Never expose it
+				// to named routes or the settings test endpoint, or retry it on a key.
+				if (attempt.key === "session" && routed?.provider === "deepseek-account") {
+					const { result, meta } = await searchWithAccount(ctx, request.query, signal, USER_AGENT);
+					recordAudit({ ...meta, query: request.query, fallback: false });
+					return result;
+				}
 				if (!attempt.ok) {
 					failures.push({ key: attempt.key, error: attempt.reason });
 					continue;
@@ -204,6 +218,7 @@ export function apply(ctx, config = {}) {
 					});
 					return result;
 				} catch (error) {
+					signal?.throwIfAborted();
 					failures.push({ key: attempt.key, error: error instanceof Error ? error.message : String(error) });
 				}
 			}

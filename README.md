@@ -20,19 +20,24 @@
 </p>
 
 > **一个替换 DeepSeek Harness 内置 `web_search` 搜索后端的 provider 插件。**
-> 内置实现把端点和凭据写死为 DeepSeek 官方（自配网关的用户必现认证失败）；本插件改为**按当前会话路由的
-> model provider** 查路由表：用该 provider 自己的端点、凭据引用与协议方言完成搜索，未识别的 provider
-> 默认回退内置官方方案，整条链路在报错中透明说明。English: per-session routed search with a
-> configurable dialect table and a built-in official fallback.
+> 本分支默认跟随会话，关闭跨服务商回退。DeepSeek 账号会话使用 DSH 登录授权，API Key 和网关会话各用自己的搜索路由。
+
+## DeepSeek 账号与网关
+
+在「网页搜索与获取」中选 `session-follow`，优先级只保留 `session`，回退设为 `none`。升级时请检查设置页，先前保存的优先级和回退选项会覆盖安装默认值。
+
+- `deepseek-account` 会话通过 DSH 的 `deepseekAuth` 取得仅限官方端点的账号授权。使用与 DSH 0.3.0-rc.5 内置服务端搜索一致的 Messages 接口和 `deepseek-v4-flash`，消耗模型 token。无需复制登录凭据或填写 API Key。账号授权失败时停止搜索。
+- `deepseek-official` 会话使用其配置的 API Key。Magpie 等网关按实际 provider ID 添加路由，省略 `model` 即传入会话模型。网关需要支持 Messages 服务端搜索，原生搜索或代搜由网关决定。
+- 登录授权只用于会话内搜索。设置页的独立测试没有账号会话，无法验证登录授权。搜索成功后，本地审计记录会包含查询词、模型和端点。
 
 ## 能力
 
 | 能力 | 机制 |
 |---|---|
 | **运行时优先级链** | 每次搜索按优先级列表从上到下尝试，第一个成功的路由生效；特殊键 `session` = 跟随当前会话路由。设置 UI「Web 搜索」面板可拖动调整，保存即生效（持久化到 `<DSH_HOME>/web-search-session-follow/config.json`，每次调用现读、无需重启） |
-| **会话跟随路由** | `session` 键实时读 `agents.currentInitiator().session.requestHeader().config` 的 `{provider, model}`，不缓存、不猜测 |
+| **会话跟随路由** | 每次搜索先读 `session.requestContext()`，旧版兼容 `session.requestHeader().config` |
 | **方言路由表** | 路由条目 `protocol` 三选一：`anthropic-web-search`（Anthropic Messages + server tool `web_search_20250305`）｜`openrouter-online`（chat/completions + 服务端 web 插件，解析 `url_citation` 注释）｜`zai-web-search`（智谱 bigmodel Anthropic 兼容端点，`web_search_prime` 引擎，解析 `tool_result` 块的字符串化 JSON 内容） |
-| **官方方案回退** | 优先级链全部失败才回退内置官方路由（同 `@deepseek-ai/dsh-web-search-deepseek` 默认值）；错误信息列出每一跳的失败原因；`fallback: none` 可关闭（省余额） |
+| **官方方案回退** | 安装默认关闭。选择 `official` 后普通路由失败可回退到 DeepSeek API Key。账号搜索失败时始终停止 |
 | **设置 UI 面板** | Web GUI 设置弹窗侧栏「Web 搜索」：优先级排序（↑↓/增删）、回退策略切换、每路由一键连通性测试（真实发一次搜索） |
 | **凭据分平面** | 解析顺序与内置一致：字面 `apiKey` → credentials 服务（`apiKeyEnv` 引用）→ 环境变量；聊天 key 与搜索 key 各管各的 |
 | **模型跟随** | 路由未指定 `model` 时：anthropic 方言用会话当前模型（兜底 `deepseek-v4-flash`）、openrouter 方言用会话当前模型、zai 方言固定用路由模型（兜底 `glm-5.3-flash`，绝不继承外来会话模型名） |
@@ -77,8 +82,8 @@ dsh plugin --profile web add /path/to/dsh-web-search-session-follow
 
 ```yaml
 config:
-  priority: [zai-coding-cn, openrouter]   # 部署种子优先级；首次在设置 UI 保存后由 config.json 接管
-  fallback: official        # official（默认）| none：链全失败时回退官方方案还是保持报错
+  priority: [session]
+  fallback: none
   routes:
     zai-coding-cn:          # 智谱 bigmodel：Anthropic 兼容端点 + web_search_prime 引擎
       protocol: zai-web-search
@@ -120,8 +125,7 @@ Web GUI → 设置 → 侧栏「Web 搜索」：
 ## FAQ
 
 **和内置 provider 的区别？**
-内置 `deepseek-official` 只有一个写死的端点 + 一把固定引用的 key；本插件按会话路由切换端点/凭据/方言，
-并对未知 provider 回退而非报死。参见上游讨论 [deepseek-harness #408](https://github.com/deepseek-ai/deepseek-harness/discussions/408)、[#1078](https://github.com/deepseek-ai/deepseek-harness/discussions/1078)。
+本插件能让同一台 DSH 的不同会话使用各自的账号、API Key 或网关。未知 provider 在 `fallback: none` 下会直接报错。
 
 **任意网关都能接吗？**
 只有说这三种方言之一的网关可以纯配置接入。网关完全不支持服务端搜索时（如仅 OpenAI chat-completions

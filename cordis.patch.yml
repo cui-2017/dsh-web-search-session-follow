@@ -1,18 +1,29 @@
 # 插件：web-search-session-follow
-# 运行时优先级链决定每次 web_search 走哪条路由（设置 UI「Web 搜索」面板可改，
-# 持久化到 ~/.dsh/web-search-session-follow/config.json，改完立即生效）。
-# 链上全部失败时按 fallback 策略：official（回退内置官方方案）| none（直接报错）。
+# v0.3.0 新增 mode:
+#   model-follow   — 按本次 web_search 所属模型调用的实际 {provider, model} 硬分流：
+#                    Magpie 来源 -> 该来源自己的本地网关 /messages（完整 model ID 原值）；
+#                    其他来源 -> DSH 原生内置直连 Search API（deepseek-search-api）。
+#                    旧 priority/fallback/routes 不参与 model-follow 的线路选择或回退。
+#   priority-chain — 保留 v0.1/v0.2 的旧优先级链与回退含义（原样兼容）。
+# 运行时设置（模式、优先级、回退）持久化到 DSH 主目录下的
+# web-search-session-follow/config.json，保存后立即生效。未写 mode 的旧配置
+# 仍按 priority-chain 兼容处理，不会被悄悄重解释；此安装种子显式选择 model-follow。
 # 安装后需在 profile patch 层把 id: web 的 searchProvider 覆盖为 session-follow。
 - insert:
     - id: web-search-session-follow
       name: dsh-web-search-session-follow
       inject: [web, webServer]
       config:
-        # 部署种子优先级（首次保存设置后由 config.json 接管）。特殊键 "session" = 跟随当前会话路由。
-        priority: [zai-coding-cn, openrouter]
-        # 回退策略：official（默认）| none
-        fallback: official
-        # 搜索路由表。protocol 三选一：
+        # 新路由策略。已存在的 profile 条目若自带 config，需在部署时显式加上
+        # mode: model-follow（或在设置页保存一次），否则旧条目保持 priority-chain 兼容。
+        mode: model-follow
+        # 仅 priority-chain 模式使用的旧优先级种子（首次保存设置后由 config.json 接管）。
+        # 特殊键 "session" = 跟随当前会话路由。
+        priority: [session]
+        # 仅 priority-chain 模式使用的旧回退策略：official | none。
+        fallback: none
+        # 旧协议路由表，原样保留；model-follow 不使用、不因其中 Magpie 条目改道，
+        # 仅 priority-chain 或固定路由测试使用。protocol 三选一：
         #   anthropic-web-search（默认）— Anthropic Messages + web_search_20250305 server tool
         #   openrouter-online          — OpenRouter chat/completions + 服务端 web 插件（url_citation 注释）
         #   zai-web-search             — 智谱 bigmodel Anthropic 兼容端点 + web_search_prime（tool_result 块）
@@ -29,8 +40,7 @@
           openrouter:
             protocol: openrouter-online
             apiKeyEnv: OPENROUTER_API_KEY
-            # model 语义：会话模型优先（openrouter 会话保持跟随行为）；
-            # 直连跳（优先级链显式 key / 面板测试）无会话模型时用此默认。
+            # 旧 session 路由下 openrouter 会话模型优先，直连跳无会话模型时用此默认。
             model: deepseek-v4-flash
             # 每次搜索 = 一轮带服务端搜索结果的完整 LLM 调用，按 OpenRouter 计费。
             # maxResults 控制注入的搜索结果条数。

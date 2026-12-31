@@ -1,7 +1,7 @@
 {
-  "name": "dsh-web-search-session-follow-cui",
-  "version": "0.2.1",
-  "description": "DSH web_search provider with a runtime-editable search priority chain: zai-web-search / anthropic-web-search / openrouter-online dialects, settings-UI panel, no hidden fallback.",
+  "name": "dsh-web-search-session-follow",
+  "version": "0.3.0",
+  "description": "DSH web_search plugin: per-tool-call model-follow hard split (Magpie source -> its own /messages, non-Magpie -> DSH native Search API), plus the compatible legacy priority chain and settings UI.",
   "type": "module",
   "main": "src/index.js",
   "exports": {
@@ -10,7 +10,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test --test-isolation=none"
   },
   "keywords": ["dsh", "dsh-plugin", "web-search"],
   "license": "MIT",

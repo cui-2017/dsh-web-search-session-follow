@@ -146,7 +146,7 @@ export function buildOpenRouterBody(model, query, options) {
 function citationSnippets(blocks) {
 	const map = new Map();
 	for (const block of blocks) {
-		if (block.type !== "text") continue;
+		if (!block || block.type !== "text") continue;
 		for (const cite of block.citations ?? []) {
 			if (cite.url?.length > 0 && cite.cited_text?.length > 0 && !map.has(cite.url)) map.set(cite.url, cite.cited_text);
 		}
@@ -161,7 +161,14 @@ function citationSnippets(blocks) {
  */
 export function mapResponse(response) {
 	const blocks = response.content ?? [];
-	const resultBlocks = blocks.filter((block) => block.type === "web_search_tool_result");
+	if (!Array.isArray(blocks)) {
+		throw new Error("session-follow: 搜索端点响应 content 不是数组，无法解析 web_search_tool_result");
+	}
+	const blockError = blocks.find((block) => block?.type === "web_search_tool_result_error");
+	if (blockError !== undefined) {
+		throw new Error(`session-follow: 搜索端点返回 web_search_tool_result_error${resultErrorSuffix(blockError.error_code ?? blockError.errorCode)}`);
+	}
+	const resultBlocks = blocks.filter((block) => block?.type === "web_search_tool_result");
 	if (resultBlocks.length === 0) {
 		throw new Error("session-follow: 端点未返回任何 web_search_tool_result 块——请求可能没有触发服务端搜索（检查端点是否支持 web_search_20250305 与模型名）");
 	}
@@ -169,19 +176,34 @@ export function mapResponse(response) {
 	const seen = new Set();
 	const sources = [];
 	for (const block of resultBlocks) {
-		for (const item of block.content ?? []) {
-			if (item.type !== "web_search_result" || item.url.length === 0 || seen.has(item.url)) continue;
+		const content = block.content;
+		if (!Array.isArray(content)) {
+			if (content !== null && typeof content === "object" && content.type === "web_search_tool_result_error") {
+				throw new Error(`session-follow: 搜索端点返回 web_search_tool_result_error${resultErrorSuffix(content.error_code ?? content.errorCode)}`);
+			}
+			throw new Error("session-follow: 搜索结果块的 content 不是数组，拒绝当作 0 条结果");
+		}
+		for (const item of content) {
+			if (item?.type === "web_search_tool_result_error") {
+				throw new Error(`session-follow: 搜索端点返回 web_search_tool_result_error${resultErrorSuffix(item.error_code ?? item.errorCode)}`);
+			}
+			if (item?.type !== "web_search_result" || typeof item.url !== "string" || item.url.length === 0 || seen.has(item.url)) continue;
 			seen.add(item.url);
 			const snippet = snippets.get(item.url);
 			sources.push({
 				url: item.url,
-				...(item.title != null && item.title.length > 0 ? { title: item.title } : {}),
+				...(typeof item.title === "string" && item.title.length > 0 ? { title: item.title } : {}),
 				...(snippet != null && snippet.length > 0 ? { snippet } : {}),
-				...(item.page_age != null && item.page_age.length > 0 ? { publishedAt: item.page_age } : {})
+				...(typeof item.page_age === "string" && item.page_age.length > 0 ? { publishedAt: item.page_age } : {})
 			});
 		}
 	}
 	return { sources, truncated: false };
+}
+
+/** Only echo an error_code that looks like the documented short code enum. */
+function resultErrorSuffix(code) {
+	return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(code) ? `（error_code=${code}）` : "";
 }
 
 /** Extract a human-readable detail line from a non-2xx JSON body. */

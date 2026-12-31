@@ -1,4 +1,5 @@
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ import { handleApiRequest } from "../src/http-api.js";
 import { loadRuntimeConfig, normalizePriority, saveRuntimeConfig } from "../src/runtime-config.js";
 import { apply, name, inject } from "../src/index.js";
 
-// All searches in this suite must audit into a throwaway dir, never the real ~/.dsh.
+// Isolate all audit records from the user's DSH home.
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), "sfs-test-"));
 
 test("normalizeRoute applies defaults", () => {
@@ -75,8 +76,9 @@ test("routeFor rejects agentless calls", () => {
 });
 
 test("resolveKey order: literal > credentials > env", async () => {
-	const route = { apiKey: "LITERAL", apiKeyEnv: "K_ENV" };
-	assert.equal(await resolveKey(route, { resolve: async () => ({ value: "CRED" }) }, { K_ENV: "ENV" }), "LITERAL");
+	const apiKey = randomUUID();
+	const route = { apiKey, apiKeyEnv: "K_ENV" };
+	assert.equal(await resolveKey(route, { resolve: async () => ({ value: "CRED" }) }, { K_ENV: "ENV" }), apiKey);
 	assert.equal(await resolveKey({ apiKeyEnv: "K_ENV" }, { resolve: async () => ({ value: "CRED" }) }, { K_ENV: "ENV" }), "CRED");
 	assert.equal(await resolveKey({ apiKeyEnv: "K_ENV" }, undefined, { K_ENV: "ENV" }), "ENV");
 	assert.equal(await resolveKey({ apiKeyEnv: "K_ENV" }, { resolve: async () => undefined }, {}), undefined);

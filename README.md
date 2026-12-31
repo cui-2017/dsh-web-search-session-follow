@@ -1,4 +1,6 @@
-# dsh-web-search-session-follow
+# dsh-web-search-session-follow-cui
+
+> Forked from [NattoCB/dsh-web-search-session-follow](https://github.com/NattoCB/dsh-web-search-session-follow) (MIT, © 2026 jasper). This fork adds opt-in DeepSeek account search on the session route; all other behaviour and the upstream design are unchanged.
 
 <!-- Hero -->
 <div align="center">
